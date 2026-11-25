@@ -1,0 +1,7 @@
+.git
+.idea
+.vscode
+*.iml
+.env
+target/*
+!target/ecommerce-app.jar

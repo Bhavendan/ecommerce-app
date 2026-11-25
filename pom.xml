@@ -137,6 +137,7 @@
     </dependencies>
 
     <build>
+        <finalName>ecommerce-app</finalName>
         <plugins>
 
             <plugin>
