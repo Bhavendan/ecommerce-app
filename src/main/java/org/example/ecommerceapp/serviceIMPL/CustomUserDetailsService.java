@@ -12,12 +12,24 @@ import org.springframework.stereotype.Service;
 public class CustomUserDetailsService implements UserDetailsService {
     @Autowired
     UserRepository userRepository;
+
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
 
-        User user=userRepository.findByEmail(username).orElseThrow(()->new UsernameNotFoundException("Username not found"));
+        User user = userRepository.findByEmail(username)
+                .orElseThrow(() -> new UsernameNotFoundException("Username not found"));
+
+        String role = (user.getRole() == null || user.getRole().isBlank())
+                ? "USER"
+                : user.getRole().trim().toUpperCase();
+        if (role.startsWith("ROLE_")) {
+            role = role.substring(5);
+        }
 
         return org.springframework.security.core.userdetails.User.builder()
-                .username(user.getEmail()).password(user.getPassword()).roles(user.getRole()).build();
+                .username(user.getEmail())
+                .password(user.getPassword())
+                .roles(role)
+                .build();
     }
 }

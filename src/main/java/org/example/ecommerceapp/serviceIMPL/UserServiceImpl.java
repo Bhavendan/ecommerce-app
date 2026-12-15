@@ -41,6 +41,8 @@ public class UserServiceImpl implements UserService {
 
         User user = dtoToEntity(dto);
         user.setPassword(encoder.encode(user.getPassword()));
+        // Always enforce USER role for public registration; ignore any client-supplied role
+        user.setRole("USER");
 
         User saved = repo.save(user);
 
@@ -115,8 +117,6 @@ public class UserServiceImpl implements UserService {
 
         user.setPassword(dto.getPassword());
 
-        user.setRole(dto.getRole());
-
         return user;
     }
     public String verifyUser(LoginRequest request) {
@@ -124,6 +124,9 @@ public class UserServiceImpl implements UserService {
         Authentication authentication = authenticationManager.authenticate
                 (new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
 
-        return jwtService.generateToken(request);
+        User user = repo.findByEmail(authentication.getName())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        return jwtService.generateToken(user.getEmail(), user.getRole());
     }
 }

@@ -1,5 +1,6 @@
 package org.example.ecommerceapp.config;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.example.ecommerceapp.dto.JwtAuthenticationFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -35,6 +36,11 @@ public class SecurityConfig {
                                "/v3/api-docs/**",
                                "/swagger-ui.html"
                        ).permitAll().anyRequest().authenticated())
+               .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
+                   response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                   response.setContentType("text/plain;charset=UTF-8");
+                   response.getWriter().write("Unauthorized");
+               }))
                .formLogin(form->form.disable());
        return http.build();
     }
