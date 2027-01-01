@@ -95,7 +95,13 @@ export function AdminProductsPage() {
   const fetchProductsAndCategories = useCallback(async () => {
     const [productsResponse, categoriesResponse] = await Promise.all([
       keyword.trim()
-        ? searchProducts({ keyword: keyword.trim(), page, size: PAGE_SIZE })
+        ? searchProducts({
+            keyword: keyword.trim(),
+            page,
+            size: PAGE_SIZE,
+            sortBy,
+            direction,
+          })
         : getProducts({ page, size: PAGE_SIZE, sortBy, direction }),
       getCategories(),
     ]);
@@ -316,7 +322,6 @@ export function AdminProductsPage() {
               className="sm:w-44"
               value={`${sortBy}:${direction}`}
               onChange={handleSortChange}
-              disabled={isSearchActive}
             >
               <option value="id:asc">Sort: ID (Asc)</option>
               <option value="id:desc">Sort: ID (Desc)</option>

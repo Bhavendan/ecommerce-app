@@ -4,8 +4,8 @@ import {
   AlertCircle,
   ArrowRight,
   Clock,
+  DollarSign,
   FolderTree,
-  Info,
   Package,
   RefreshCw,
   ShoppingBag,
@@ -35,8 +35,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { getAllAdminOrders } from '../../services/adminOrderService';
 import { getCategories } from '../../services/categoryService';
-import { getProducts } from '../../services/productService';
-import { getAdminUsers } from '../../services/userService';
+import { getDashboardSummary } from '../../services/dashboardService';
 import {
   formatCurrency,
   formatDateTime,
@@ -96,27 +95,18 @@ export function AdminDashboardPage() {
   useDocumentTitle('Admin Dashboard');
 
   const fetchDashboard = useCallback(async () => {
-    const [ordersData, productsPage, categoriesData, usersPage] =
-      await Promise.all([
-        getAllAdminOrders(),
-        getProducts({ page: 0, size: 1 }),
-        getCategories(),
-        getAdminUsers({ page: 0, size: 1 }),
-      ]);
+    const [summary, ordersData, categoriesData] = await Promise.all([
+      getDashboardSummary(),
+      getAllAdminOrders(),
+      getCategories(),
+    ]);
 
     return {
+      summary: summary || null,
       orders: Array.isArray(ordersData) ? ordersData : [],
-      totalProducts:
-        typeof productsPage?.totalElements === 'number'
-          ? productsPage.totalElements
-          : null,
       totalCategories: Array.isArray(categoriesData)
         ? categoriesData.length
         : null,
-      totalUsers:
-        typeof usersPage?.totalElements === 'number'
-          ? usersPage.totalElements
-          : null,
       fetchedAt: new Date().toISOString(),
     };
   }, []);
@@ -129,12 +119,15 @@ export function AdminDashboardPage() {
   const isInitialLoading = loading && !data;
   const isRefreshing = loading && Boolean(data);
 
+  const summary = data?.summary || null;
   const orders = data?.orders || [];
-  const totalProducts = data?.totalProducts ?? null;
+  const totalProducts = summary?.totalProducts ?? null;
+  const totalCustomers = summary?.totalCustomers ?? null;
+  const lowStockProducts = summary?.lowStockProducts ?? null;
+  const lowStockThreshold = summary?.lowStockThreshold ?? 5;
   const totalCategories = data?.totalCategories ?? null;
-  const totalUsers = data?.totalUsers ?? null;
 
-  const totalOrders = orders.length;
+  const totalOrders = summary?.totalOrders ?? orders.length;
   const recentOrders = [...orders]
     .sort((a, b) => {
       const dateDiff =
@@ -156,10 +149,13 @@ export function AdminDashboardPage() {
     (statusCounts.CONFIRMED || 0) +
     (statusCounts.SHIPPED || 0);
 
-  const nonCancelledRevenue = orders.reduce((sum, order) => {
-    if (order.status === 'CANCELLED') return sum;
-    return sum + (typeof order.totalAmount === 'number' ? order.totalAmount : 0);
-  }, 0);
+  const nonCancelledRevenue =
+    summary?.totalRevenue != null
+      ? Number(summary.totalRevenue)
+      : orders.reduce((sum, order) => {
+          if (order.status === 'CANCELLED') return sum;
+          return sum + (typeof order.totalAmount === 'number' ? order.totalAmount : 0);
+        }, 0);
 
   const kpis = [
     {
@@ -179,20 +175,20 @@ export function AdminDashboardPage() {
       linkLabel: 'View catalog',
     },
     {
-      label: 'Categories',
-      value: totalCategories ?? '—',
-      subtitle: 'Store categories',
-      icon: FolderTree,
-      to: '/admin/categories',
-      linkLabel: 'View categories',
-    },
-    {
-      label: 'Registered Users',
-      value: totalUsers ?? '—',
-      subtitle: 'Customer & admin accounts',
+      label: 'Total Customers',
+      value: totalCustomers ?? '—',
+      subtitle: 'Registered buyer accounts',
       icon: Users,
       to: '/admin/users',
       linkLabel: 'Manage users',
+    },
+    {
+      label: 'Total Revenue',
+      value: formatCurrency(nonCancelledRevenue),
+      subtitle: 'Excluding cancelled orders',
+      icon: DollarSign,
+      to: '/admin/orders',
+      linkLabel: 'Order history',
     },
   ];
 
@@ -424,58 +420,72 @@ export function AdminDashboardPage() {
               </CardContent>
             </Card>
 
-            {/* Inventory & Low-Stock Unavailable Card */}
+            {/* Inventory & Low-Stock Summary Card */}
             <Card className="lg:col-span-2">
               <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>Inventory Overview &amp; Low-Stock Products</CardTitle>
                   <CardDescription>
-                    Cross-catalog stock aggregation status
+                    Server-side inventory summary from{' '}
+                    <code className="font-mono">GET /api/admin/dashboard/summary</code>
                   </CardDescription>
                 </div>
-                <Badge variant="warning">Backend API Missing</Badge>
+                {!isInitialLoading && summary && (
+                  <Badge variant={lowStockProducts > 0 ? 'warning' : 'success'}>
+                    {lowStockProducts > 0 ? 'Low-Stock Alert' : 'Stock Healthy'}
+                  </Badge>
+                )}
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-4">
-                    <p className="text-xs font-medium text-slate-500">
-                      Low-Stock Products
-                    </p>
-                    <p className="mt-1.5 text-lg font-semibold text-slate-900">
-                      Unavailable
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Requires a backend endpoint (e.g.{' '}
-                      <code className="font-mono">GET /api/admin/inventory?lowStock=true</code>).
-                    </p>
+                {isInitialLoading ? (
+                  <TableSkeleton rows={2} columns={2} label="Loading inventory summary..." />
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        Low-Stock Products
+                      </p>
+                      <p className="mt-1.5 text-2xl font-semibold text-slate-900">
+                        {lowStockProducts ?? '—'}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Available stock ≤ {lowStockThreshold} unit
+                        {lowStockThreshold === 1 ? '' : 's'}
+                      </p>
+                      <Link
+                        to="/admin/inventory?lowStock=true"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                      >
+                        Inspect low-stock items
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </Link>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        Catalog Categories
+                      </p>
+                      <p className="mt-1.5 text-2xl font-semibold text-slate-900">
+                        {totalCategories ?? '—'}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Across {totalProducts ?? 0} total catalog product(s)
+                      </p>
+                      <Link
+                        to="/admin/categories"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                      >
+                        Manage categories
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </Link>
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-4">
-                    <p className="text-xs font-medium text-slate-500">
-                      Global Inventory Totals
-                    </p>
-                    <p className="mt-1.5 text-lg font-semibold text-slate-900">
-                      Unavailable
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Requires{' '}
-                      <code className="font-mono">GET /api/admin/dashboard/summary</code> or{' '}
-                      <code className="font-mono">GET /api/admin/inventory</code>.
-                    </p>
-                  </div>
-                </div>
+                )}
 
                 <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-2">
-                    <Info
-                      className="mt-0.5 h-4 w-4 shrink-0 text-slate-500"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Partial product pagination is intentionally not misrepresented as
-                      total low-stock statistics. Inspect individual products for live
-                      inventory and movement audits.
-                    </span>
-                  </div>
+                  <span>
+                    View full per-product warehouse stock, reserved units, and audit
+                    movements across your catalog.
+                  </span>
                   <div className="flex shrink-0 flex-wrap items-center gap-3">
                     <Link
                       to="/admin/products"
@@ -489,7 +499,7 @@ export function AdminDashboardPage() {
                       className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:text-blue-700"
                     >
                       <Warehouse className="h-3.5 w-3.5" aria-hidden="true" />
-                      Inspect Inventory
+                      View All Inventory
                     </Link>
                   </div>
                 </div>

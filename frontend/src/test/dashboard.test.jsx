@@ -48,6 +48,21 @@ describe('Stage 6 Admin Dashboard', () => {
 
     apiClient.defaults.adapter = async (config) => {
       const { url = '' } = config;
+      if (url === '/admin/dashboard/summary') {
+        return {
+          status: 200,
+          data: {
+            totalProducts: 14,
+            totalOrders: 3,
+            totalCustomers: 25,
+            totalRevenue: 4900.0,
+            lowStockProducts: 2,
+            lowStockThreshold: 5,
+          },
+          headers: {},
+          config,
+        };
+      }
       if (url === '/admin/orders') {
         return {
           status: 200,
@@ -116,7 +131,8 @@ describe('Stage 6 Admin Dashboard', () => {
     });
 
     expect(screen.getAllByText('3').length).toBeGreaterThan(0); // Total Orders & Categories
-    expect(screen.getByText('27')).toBeInTheDocument(); // Total Users
+    expect(screen.getByText('25')).toBeInTheDocument(); // Total Customers
+    expect(screen.getByText('2')).toBeInTheDocument(); // Low-Stock Products
 
     // Status breakdown computed from real orders
     expect(screen.getByText('2 (67%)')).toBeInTheDocument(); // PENDING
@@ -126,16 +142,14 @@ describe('Stage 6 Admin Dashboard', () => {
     expect(screen.getByText('#3')).toBeInTheDocument();
     expect(screen.getByText('Charlie')).toBeInTheDocument();
 
-    // Real derived order summaries & section navigation links
+    // Real derived order summaries, server revenue & section navigation links
     expect(screen.getByText('3 open')).toBeInTheDocument();
-    expect(screen.getByText(/4,900\.00/)).toBeInTheDocument();
+    expect(screen.getAllByText(/4,900\.00/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/available stock ≤ 5 units/i)).toBeInTheDocument();
+    expect(screen.getByText('Low-Stock Alert')).toBeInTheDocument();
     expect(
       screen.getByRole('navigation', { name: /dashboard sections/i })
     ).toBeInTheDocument();
-
-    // Missing inventory summary APIs explicitly reported as Unavailable
-    expect(screen.getByText('Backend API Missing')).toBeInTheDocument();
-    expect(screen.getAllByText('Unavailable').length).toBe(2);
   });
 
   it('refreshes dashboard metrics cleanly and preserves existing data on refresh error', async () => {
@@ -150,6 +164,22 @@ describe('Stage 6 Admin Dashboard', () => {
         err.config = config;
         err.response = { status: 504, data: 'Upstream timeout during refresh', headers: {}, config };
         throw err;
+      }
+
+      if (url === '/admin/dashboard/summary') {
+        return {
+          status: 200,
+          data: {
+            totalProducts: phase === 'initial' ? 5 : 6,
+            totalOrders: phase === 'initial' ? 1 : 2,
+            totalCustomers: 9,
+            totalRevenue: phase === 'initial' ? 1000 : 3200,
+            lowStockProducts: 0,
+            lowStockThreshold: 5,
+          },
+          headers: {},
+          config,
+        };
       }
 
       if (url === '/admin/orders') {
@@ -240,6 +270,24 @@ describe('Stage 6 Admin Dashboard', () => {
     let ordersResponse = [];
     apiClient.defaults.adapter = async (config) => {
       const { url = '' } = config;
+      if (url === '/admin/dashboard/summary') {
+        return {
+          status: 200,
+          data: {
+            totalProducts: 0,
+            totalOrders: ordersResponse.length,
+            totalCustomers: 1,
+            totalRevenue: ordersResponse.reduce(
+              (s, o) => (o.status === 'CANCELLED' ? s : s + o.totalAmount),
+              0
+            ),
+            lowStockProducts: 0,
+            lowStockThreshold: 5,
+          },
+          headers: {},
+          config,
+        };
+      }
       if (url === '/admin/orders') {
         return { status: 200, data: ordersResponse, headers: {}, config };
       }

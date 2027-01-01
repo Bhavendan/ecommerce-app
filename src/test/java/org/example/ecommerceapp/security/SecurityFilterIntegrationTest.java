@@ -1,6 +1,7 @@
 package org.example.ecommerceapp.security;
 
 import org.example.ecommerceapp.entity.User;
+import org.example.ecommerceapp.repository.InventoryRepository;
 import org.example.ecommerceapp.repository.OrderRepository;
 import org.example.ecommerceapp.repository.ProductRepository;
 import org.example.ecommerceapp.repository.UserRepository;
@@ -48,6 +49,9 @@ class SecurityFilterIntegrationTest {
 
     @MockitoBean
     private ProductRepository productRepository;
+
+    @MockitoBean
+    private InventoryRepository inventoryRepository;
 
     @Test
     void publicRegisterIgnoresAdminRoleAndAssignsUser() throws Exception {
@@ -141,11 +145,14 @@ class SecurityFilterIntegrationTest {
         when(orderRepository.findByUserEmail("user@example.com")).thenReturn(List.of());
         when(orderRepository.findAll()).thenReturn(List.of());
         when(productRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        when(inventoryRepository.findAllWithProduct(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        when(userRepository.countByRoleIgnoreCase("USER")).thenReturn(1L);
+        when(inventoryRepository.countLowStock(5)).thenReturn(0L);
 
         String userToken = jwtService.generateToken("user@example.com", "USER");
         String adminToken = jwtService.generateToken("admin@example.com", "ADMIN");
 
-        // Customer allowed on /api/orders, forbidden on /api/admin/orders
+        // Customer allowed on /api/orders, forbidden on /api/admin/orders, /api/admin/inventory, /api/admin/dashboard/summary
         mockMvc.perform(get("/api/orders")
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isOk());
@@ -154,8 +161,24 @@ class SecurityFilterIntegrationTest {
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
-        // Admin allowed on /api/admin/orders
+        mockMvc.perform(get("/api/admin/inventory")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/dashboard/summary")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        // Admin allowed on /api/admin/orders, /api/admin/inventory, /api/admin/dashboard/summary
         mockMvc.perform(get("/api/admin/orders")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/inventory")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/dashboard/summary")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 

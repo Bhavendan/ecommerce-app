@@ -36,8 +36,12 @@ import {
   clearCart,
   getCart,
   removeCartItem,
+  updateCartItemQuantity,
 } from '../../services/cartService';
-import { validatePositiveIntegerQuantity } from '../../utils/cartValidation';
+import {
+  validateNonNegativeIntegerQuantity,
+  validatePositiveIntegerQuantity,
+} from '../../utils/cartValidation';
 import { parseApiError } from '../../utils/errorUtils';
 import { formatCurrency } from '../../utils/formatters';
 
@@ -116,6 +120,61 @@ export function CartPage() {
         variant: 'success',
         title: 'Cart updated',
         description: `Added ${validation.value} more unit${validation.value === 1 ? '' : 's'} of ${item.productName}.`,
+      });
+    } catch (err) {
+      const parsed = parseApiError(err, 'Unable to update item quantity.');
+      setActionError(parsed.message);
+      setRowErrors((prev) => ({ ...prev, [item.productId]: parsed.message }));
+      notify({
+        variant: 'error',
+        title: 'Quantity update failed',
+        description: parsed.message,
+      });
+    } finally {
+      setUpdatingKey(null);
+    }
+  };
+
+  const handleSetQuantity = async (item, rawQuantity, modeKey) => {
+    const itemId = item.cartItemId ?? item.id;
+    if (itemId == null) {
+      return;
+    }
+
+    setActionError('');
+    setRowErrors((prev) => ({ ...prev, [item.productId]: '' }));
+
+    const validation = validateNonNegativeIntegerQuantity(rawQuantity);
+    if (!validation.valid) {
+      setRowErrors((prev) => ({ ...prev, [item.productId]: validation.error }));
+      notify({
+        variant: 'error',
+        title: 'Invalid quantity',
+        description: validation.error,
+      });
+      return;
+    }
+
+    setUpdatingKey(`${modeKey}-${item.productId}`);
+    try {
+      const updatedCart = await updateCartItemQuantity(itemId, validation.value);
+      if (updatedCart && Array.isArray(updatedCart.items)) {
+        setCart(updatedCart);
+      } else {
+        await loadCart();
+      }
+      setAddQuantities((prev) => {
+        const next = { ...prev };
+        delete next[item.productId];
+        return next;
+      });
+      notify({
+        variant: 'success',
+        title: validation.value === 0 ? 'Item removed' : 'Cart updated',
+        description:
+          validation.value === 0
+            ? `${item.productName} was removed from your cart.`
+            : `${item.productName} quantity updated to ${validation.value}.`,
       });
     } catch (err) {
       const parsed = parseApiError(err, 'Unable to update item quantity.');
@@ -296,9 +355,13 @@ export function CartPage() {
                     const itemId = item.cartItemId ?? item.id ?? null;
                     const canRemove = itemId !== null;
                     const isRowBusy =
+                      updatingKey === `dec-${item.productId}` ||
                       updatingKey === `inc-${item.productId}` ||
+                      updatingKey === `set-${item.productId}` ||
                       updatingKey === `custom-${item.productId}`;
-                    const customQty = addQuantities[item.productId] ?? '1';
+                    const customQty =
+                      addQuantities[item.productId] ??
+                      (canRemove ? String(item.quantity) : '1');
                     const rowError = rowErrors[item.productId] || '';
                     return (
                       <TableRow key={itemId ?? item.productId}>
@@ -317,15 +380,36 @@ export function CartPage() {
                         <TableCell>
                           <div className="space-y-1.5">
                             <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled
-                                aria-label={`Decrease quantity for ${item.productName}`}
-                                title="Decreasing quantity is unsupported without a backend cart-item update endpoint"
-                                className="inline-flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-slate-400"
-                              >
-                                <Minus className="h-3.5 w-3.5" />
-                              </button>
+                              {canRemove ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Decrease quantity for ${item.productName}`}
+                                  disabled={isRowBusy || updatingKey !== null}
+                                  loading={updatingKey === `dec-${item.productId}`}
+                                  onClick={() =>
+                                    handleSetQuantity(
+                                      item,
+                                      Math.max(0, (item.quantity || 0) - 1),
+                                      'dec'
+                                    )
+                                  }
+                                  className="h-7 w-7 px-0"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </Button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  aria-label={`Decrease quantity for ${item.productName}`}
+                                  title="Decreasing quantity is unsupported without a backend cart-item update endpoint"
+                                  className="inline-flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-slate-400"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <span
                                 data-testid={`cart-qty-${item.productId}`}
                                 className="min-w-[2rem] text-center font-medium text-slate-900"
@@ -339,7 +423,15 @@ export function CartPage() {
                                 aria-label={`Increase quantity for ${item.productName}`}
                                 disabled={isRowBusy || updatingKey !== null}
                                 loading={updatingKey === `inc-${item.productId}`}
-                                onClick={() => handleAddUnits(item, 1, 'inc')}
+                                onClick={() =>
+                                  canRemove
+                                    ? handleSetQuantity(
+                                        item,
+                                        (item.quantity || 0) + 1,
+                                        'inc'
+                                      )
+                                    : handleAddUnits(item, 1, 'inc')
+                                }
                                 className="h-7 w-7 px-0"
                               >
                                 <Plus className="h-3.5 w-3.5" />
@@ -348,10 +440,14 @@ export function CartPage() {
                             <div className="flex items-center gap-1.5">
                               <input
                                 type="number"
-                                min={1}
+                                min={canRemove ? 0 : 1}
                                 step={1}
                                 inputMode="numeric"
-                                aria-label={`Additional quantity for ${item.productName}`}
+                                aria-label={
+                                  canRemove
+                                    ? `Set quantity for ${item.productName}`
+                                    : `Additional quantity for ${item.productName}`
+                                }
                                 value={customQty}
                                 disabled={isRowBusy || updatingKey !== null}
                                 onChange={(e) => {
@@ -372,15 +468,24 @@ export function CartPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                aria-label={`Add quantity for ${item.productName}`}
+                                aria-label={
+                                  canRemove
+                                    ? `Update quantity for ${item.productName}`
+                                    : `Add quantity for ${item.productName}`
+                                }
                                 disabled={isRowBusy || updatingKey !== null}
-                                loading={updatingKey === `custom-${item.productId}`}
+                                loading={
+                                  updatingKey ===
+                                  `${canRemove ? 'set' : 'custom'}-${item.productId}`
+                                }
                                 onClick={() =>
-                                  handleAddUnits(item, customQty, 'custom')
+                                  canRemove
+                                    ? handleSetQuantity(item, customQty, 'set')
+                                    : handleAddUnits(item, customQty, 'custom')
                                 }
                                 className="h-7 px-2 text-xs"
                               >
-                                Add
+                                {canRemove ? 'Update' : 'Add'}
                               </Button>
                             </div>
                             {rowError && (

@@ -76,6 +76,15 @@ describe('Stage 4 Customer Shopping Workflow', () => {
         return { status: 200, data: jwt, headers: {}, config };
       }
 
+      if (m === 'get' && url === '/categories') {
+        return {
+          status: 200,
+          data: [{ id: 1, name: 'Audio' }],
+          headers: {},
+          config,
+        };
+      }
+
       if (m === 'get' && url === '/products') {
         const available = inventory.quantityOnHand - inventory.reservedQuantity;
         return {
@@ -149,6 +158,52 @@ describe('Stage 4 Customer Shopping Workflow', () => {
         }
         cart.totalAmount = cart.items.reduce((sum, i) => sum + i.subtotal, 0);
         return { status: 200, data: structuredClone(cart), headers: {}, config };
+      }
+
+      if (m === 'put' && /^\/cart\/items\/\d+$/.test(url)) {
+        const cartItemId = Number(url.split('/').pop());
+        const body = typeof data === 'string' ? JSON.parse(data) : data;
+        const nextQty = Number(body.quantity);
+        const cart = cartsByEmail[currentEmail];
+        const idx = cart ? cart.items.findIndex((i) => i.cartItemId === cartItemId) : -1;
+        if (idx === -1) {
+          const err = new Error('Not found');
+          err.config = config;
+          err.response = { status: 404, data: 'Cart item not found', headers: {}, config };
+          throw err;
+        }
+        if (nextQty < 0) {
+          const err = new Error('Bad Request');
+          err.config = config;
+          err.response = { status: 400, data: 'Quantity cannot be negative', headers: {}, config };
+          throw err;
+        }
+        const item = cart.items[idx];
+        const available = inventory.quantityOnHand - inventory.reservedQuantity;
+        if (nextQty > item.quantity && available < nextQty) {
+          const err = new Error('Bad Request');
+          err.config = config;
+          err.response = { status: 400, data: 'Insufficient stock', headers: {}, config };
+          throw err;
+        }
+        if (nextQty === 0) {
+          cart.items.splice(idx, 1);
+        } else {
+          item.quantity = nextQty;
+          item.subtotal = nextQty * item.price;
+        }
+        cart.totalAmount = cart.items.reduce((sum, i) => sum + i.subtotal, 0);
+        return { status: 200, data: structuredClone(cart), headers: {}, config };
+      }
+
+      if (m === 'delete' && /^\/cart\/remove\/\d+$/.test(url)) {
+        const cartItemId = Number(url.split('/').pop());
+        const cart = cartsByEmail[currentEmail];
+        if (cart) {
+          cart.items = cart.items.filter((i) => i.cartItemId !== cartItemId);
+          cart.totalAmount = cart.items.reduce((sum, i) => sum + i.subtotal, 0);
+        }
+        return { status: 204, data: '', headers: {}, config };
       }
 
       if (m === 'delete' && url === '/cart/clear') {
@@ -719,5 +774,74 @@ describe('Stage 4 Customer Shopping Workflow', () => {
     expect(within(progression).getByText('Shipped')).toBeInTheDocument();
     expect(within(progression).getByText('Delivered')).toBeInTheDocument();
     expect(screen.getByText(/can no longer be cancelled/i)).toBeInTheDocument();
+  });
+
+  it('supports cart item quantity increment, decrement, zero-removal via PUT /cart/items/{cartItemId} and item deletion', async () => {
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    setStoredToken(createJwt({ sub: 'customer@example.com', exp: futureExp }));
+
+    cartsByEmail['customer@example.com'] = {
+      id: 1,
+      userId: 1,
+      userName: 'Customer',
+      items: [
+        {
+          cartItemId: 77,
+          productId: 10,
+          productName: 'Studio Headphones',
+          quantity: 2,
+          price: 2500,
+          subtotal: 5000,
+        },
+      ],
+      totalAmount: 5000,
+    };
+
+    const spy = installWorkflowAdapter();
+    renderApp('/cart');
+
+    await waitFor(() => {
+      expect(screen.getByText('Studio Headphones')).toBeInTheDocument();
+    });
+
+    // Decrement button and Remove button are enabled when cartItemId is present
+    const decBtn = screen.getByRole('button', { name: /decrease quantity for studio headphones/i });
+    const incBtn = screen.getByRole('button', { name: /increase quantity for studio headphones/i });
+    expect(decBtn).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^remove$/i })).toBeEnabled();
+
+    // Increment (+1): calls PUT /cart/items/77 with { quantity: 3 }
+    fireEvent.click(incBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-qty-10')).toHaveTextContent('3');
+    });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'put',
+        url: '/cart/items/77',
+        data: JSON.stringify({ quantity: 3 }),
+      })
+    );
+
+    // Decrement (-1): calls PUT /cart/items/77 with { quantity: 2 }
+    fireEvent.click(decBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('cart-qty-10')).toHaveTextContent('2');
+    });
+    expect(screen.getAllByText(/5,000\.00/).length).toBeGreaterThanOrEqual(2);
+
+    // Negative exact quantity blocked on client
+    const setInput = screen.getByLabelText(/set quantity for studio headphones/i);
+    const updateBtn = screen.getByRole('button', { name: /update quantity for studio headphones/i });
+    fireEvent.change(setInput, { target: { value: '-1' } });
+    fireEvent.click(updateBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent('Quantity cannot be negative.');
+
+    // Setting exact quantity to 0 removes the item via PUT /cart/items/77
+    fireEvent.change(setInput, { target: { value: '0' } });
+    fireEvent.click(updateBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
+    });
   });
 });

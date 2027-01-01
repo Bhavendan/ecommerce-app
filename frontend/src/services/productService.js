@@ -5,10 +5,13 @@ export async function getProducts({
   size = 8,
   sortBy = 'id',
   direction = 'asc',
+  categoryId,
 } = {}) {
-  const response = await apiClient.get('/products', {
-    params: { page, size, sortBy, direction },
-  });
+  const params = { page, size, sortBy, direction };
+  if (categoryId !== undefined && categoryId !== null && categoryId !== '') {
+    params.categoryId = categoryId;
+  }
+  const response = await apiClient.get('/products', { params });
   return response.data;
 }
 
@@ -21,10 +24,15 @@ export async function searchProducts({
   keyword,
   page = 0,
   size = 8,
+  sortBy = 'id',
+  direction = 'asc',
+  categoryId,
 } = {}) {
-  const response = await apiClient.get('/products/search', {
-    params: { keyword, page, size },
-  });
+  const params = { keyword, page, size, sortBy, direction };
+  if (categoryId !== undefined && categoryId !== null && categoryId !== '') {
+    params.categoryId = categoryId;
+  }
+  const response = await apiClient.get('/products/search', { params });
   return response.data;
 }
 

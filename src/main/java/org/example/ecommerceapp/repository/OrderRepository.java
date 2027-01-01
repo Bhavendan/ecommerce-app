@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,6 +18,15 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByUserEmail(String email);
+
+    boolean existsByUserId(Long userId);
+
+    @Query("""
+       SELECT COALESCE(SUM(o.totalAmount), 0)
+       FROM Order o
+       WHERE o.status <> org.example.ecommerceapp.entity.OrderStatus.CANCELLED
+       """)
+    BigDecimal sumRevenueExcludingCancelled();
 
     Optional<Order> findByIdAndUserEmail(Long orderId, String email);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 @Entity
@@ -11,9 +13,7 @@ import lombok.Setter;
 public class CartItem {
 
     @Id
-    @GeneratedValue(
-            strategy = GenerationType.IDENTITY
-    )
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne
@@ -25,7 +25,9 @@ public class CartItem {
     private Product product;
 
     private int quantity;
-    private  double subtotal;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal subtotal = BigDecimal.ZERO;
 
     public CartItem() {
     }
@@ -34,12 +36,9 @@ public class CartItem {
                     Cart cart,
                     Product product,
                     int quantity) {
-
         this.id = id;
         this.cart = cart;
         this.product = product;
         this.quantity = quantity;
     }
-
-    // getters setters
 }

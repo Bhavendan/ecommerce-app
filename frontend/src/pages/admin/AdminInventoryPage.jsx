@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
-  Info,
   Package,
   Save,
   Search,
@@ -29,12 +28,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSkeleton,
 } from '../../components/ui';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useToast } from '../../hooks/useToast';
 import {
   adjustAvailableQuantity,
+  getAllInventory,
   getInventoryByProductId,
   getInventoryMovements,
 } from '../../services/inventoryService';
@@ -46,6 +47,7 @@ import {
 } from '../../utils/formatters';
 
 const MOVEMENTS_PAGE_SIZE = 20;
+const GLOBAL_PAGE_SIZE = 10;
 
 export function AdminInventoryPage() {
   const { productId } = useParams();
@@ -57,6 +59,8 @@ export function AdminInventoryPage() {
     0,
     Number.parseInt(searchParams.get('page') || '0', 10) || 0
   );
+  const globalPage = movementPage;
+  const lowStockOnly = searchParams.get('lowStock') === 'true';
 
   const [prevProductId, setPrevProductId] = useState(productId);
   const [lookupInput, setLookupInput] = useState(productId || '');
@@ -97,6 +101,41 @@ export function AdminInventoryPage() {
     enabled: Boolean(productId),
     errorFallback: 'Failed to load inventory details.',
   });
+
+  const fetchAllInventory = useCallback(() => {
+    return getAllInventory({
+      page: globalPage,
+      size: GLOBAL_PAGE_SIZE,
+      lowStock: lowStockOnly,
+    });
+  }, [globalPage, lowStockOnly]);
+
+  const {
+    data: allInventoryPage,
+    loading: globalLoading,
+    error: globalError,
+    reload: loadAllInventory,
+  } = useAsyncResource(fetchAllInventory, {
+    enabled: !productId,
+    errorFallback: 'Failed to load inventory records.',
+  });
+
+  const globalItems = allInventoryPage?.content || [];
+  const globalTotalPages = allInventoryPage?.totalPages ?? 0;
+  const globalTotalElements = allInventoryPage?.totalElements ?? 0;
+  const currentGlobalPage = allInventoryPage?.number ?? globalPage;
+
+  const updateGlobalQuery = (updates) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value === null || value === undefined || value === '' || value === false) {
+        next.delete(key);
+      } else {
+        next.set(key, String(value));
+      }
+    });
+    setSearchParams(next);
+  };
 
   const inventory = data?.invData ?? null;
   const movementsPageData = data?.movData ?? null;
@@ -225,30 +264,155 @@ export function AdminInventoryPage() {
               Inspect Inventory
             </Button>
           </form>
-
-          {!productId && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-600">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-              <div>
-                <p className="font-medium text-slate-800">
-                  Per-product inventory endpoint active
-                </p>
-                <p className="mt-0.5">
-                  The backend does not provide a global all-inventory or global movement
-                  history endpoint. Select a product from{' '}
-                  <Link
-                    to="/admin/products"
-                    className="font-medium text-blue-600 hover:text-blue-700"
-                  >
-                    Admin Products
-                  </Link>{' '}
-                  or enter a Product ID above.
-                </p>
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
+
+      {!productId && (
+        <Card>
+          <CardHeader className="sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>
+                {lowStockOnly ? 'Low-Stock Inventory' : 'All Product Inventory'}
+              </CardTitle>
+              <CardDescription>
+                {globalLoading
+                  ? 'Loading catalog stock levels...'
+                  : `${globalTotalElements} inventory record(s) across catalog`}
+              </CardDescription>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+              <input
+                type="checkbox"
+                checked={lowStockOnly}
+                onChange={(e) =>
+                  updateGlobalQuery({
+                    lowStock: e.target.checked ? 'true' : null,
+                    page: 0,
+                  })
+                }
+                className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              Low-stock only
+            </label>
+          </CardHeader>
+
+          {globalLoading ? (
+            <CardContent>
+              <TableSkeleton rows={6} columns={7} label="Loading global inventory..." />
+            </CardContent>
+          ) : globalError ? (
+            <CardContent>
+              <ErrorState message={globalError} onRetry={loadAllInventory} />
+            </CardContent>
+          ) : globalItems.length === 0 ? (
+            <CardContent>
+              <EmptyState
+                icon={Warehouse}
+                title={
+                  lowStockOnly ? 'No low-stock products' : 'No inventory records found'
+                }
+                description={
+                  lowStockOnly
+                    ? 'All products currently have available stock above the low-stock threshold.'
+                    : 'Inventory records are created when products are added to the catalog.'
+                }
+                action={
+                  lowStockOnly ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => updateGlobalQuery({ lowStock: null, page: 0 })}
+                    >
+                      Show all inventory
+                    </Button>
+                  ) : null
+                }
+              />
+            </CardContent>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product ID</TableHead>
+                    <TableHead>Product Name</TableHead>
+                    <TableHead>On Hand</TableHead>
+                    <TableHead>Reserved</TableHead>
+                    <TableHead>Available</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Updated</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {globalItems.map((inv) => {
+                    const isOutOfStock = (inv.availableQuantity ?? 0) <= 0;
+                    const isLowStock = Boolean(inv.lowStock);
+                    return (
+                      <TableRow key={inv.id ?? inv.productId}>
+                        <TableCell className="font-mono text-xs text-slate-600">
+                          #{inv.productId}
+                        </TableCell>
+                        <TableCell>
+                          <Link
+                            to={`/admin/inventory/${inv.productId}`}
+                            className="font-medium text-slate-900 hover:text-blue-600"
+                          >
+                            {inv.productName}
+                          </Link>
+                        </TableCell>
+                        <TableCell>{inv.quantityOnHand}</TableCell>
+                        <TableCell className="text-amber-700">
+                          {inv.reservedQuantity}
+                        </TableCell>
+                        <TableCell className="font-semibold text-slate-900">
+                          {inv.availableQuantity}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              isOutOfStock
+                                ? 'danger'
+                                : isLowStock
+                                ? 'warning'
+                                : 'success'
+                            }
+                          >
+                            {isOutOfStock
+                              ? 'Out of stock'
+                              : isLowStock
+                              ? 'Low stock'
+                              : 'In stock'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-slate-500">
+                          {formatDateTime(inv.updatedAt)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Link
+                            to={`/admin/inventory/${inv.productId}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                          >
+                            Inspect
+                            <ArrowRight className="h-3 w-3" />
+                          </Link>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+
+              <Pagination
+                page={currentGlobalPage}
+                totalPages={globalTotalPages}
+                totalElements={globalTotalElements}
+                onPageChange={(nextPage) => updateGlobalQuery({ page: nextPage })}
+              />
+            </>
+          )}
+        </Card>
+      )}
 
       {productId && loading ? (
         <LoadingState label={`Loading inventory for product #${productId}...`} />

@@ -35,6 +35,13 @@ describe('Stage 2 Authentication & Role-Based Access', () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    apiClient.defaults.adapter = async (config) => ({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: { items: [], totalAmount: 0 },
+    });
   });
 
   afterEach(() => {

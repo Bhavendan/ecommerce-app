@@ -10,6 +10,8 @@ import org.example.ecommerceapp.dto.UserDto;
 import org.example.ecommerceapp.service.UserService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 
@@ -57,15 +59,15 @@ public class AuthController {
     public ResponseEntity<String> login(
             @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
-try {
-    String token =
-            service.verifyUser(request);
-
-    return ResponseEntity.ok(token);
-}
-catch (Exception e){
-    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-            .body("Invalid email or password");
-}
+        try {
+            String token = service.verifyUser(request);
+            return ResponseEntity.ok(token);
+        } catch (BadCredentialsException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("Invalid email or password");
+        } catch (AuthenticationException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body("Authentication failed");
+        }
     }
 }

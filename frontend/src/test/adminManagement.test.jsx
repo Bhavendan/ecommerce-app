@@ -194,7 +194,34 @@ describe('Stage 5 Admin Order, Inventory, and User Management', () => {
         return { status: 200, data: structuredClone(order), headers: {}, config };
       }
 
-      // Admin Inventory
+      // Admin Inventory (global list & per-product)
+      if (m === 'get' && url === '/admin/inventory') {
+        const lowOnly = params.lowStock === true || params.lowStock === 'true';
+        const page = Number(params.page ?? 0);
+        const size = Number(params.size ?? 10);
+        const allItems = Object.values(inventories).map((inv) => {
+          const available = inv.quantityOnHand - inv.reservedQuantity;
+          return {
+            ...inv,
+            availableQuantity: available,
+            lowStock: available <= 5,
+          };
+        });
+        const filtered = lowOnly ? allItems.filter((i) => i.lowStock) : allItems;
+        return {
+          status: 200,
+          data: {
+            content: filtered.slice(page * size, page * size + size),
+            number: page,
+            size,
+            totalElements: filtered.length,
+            totalPages: Math.max(1, Math.ceil(filtered.length / size)),
+          },
+          headers: {},
+          config,
+        };
+      }
+
       if (m === 'get' && /^\/admin\/inventory\/\d+$/.test(url)) {
         const productId = Number(url.split('/').pop());
         const inv = inventories[productId];
@@ -500,5 +527,41 @@ describe('Stage 5 Admin Order, Inventory, and User Management', () => {
       screen.queryByText('Available quantity must be a non-negative whole number.')
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText(/new available quantity/i)).toHaveValue(7);
+  });
+
+  it('displays paginated global inventory list and filters by low-stock threshold', async () => {
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    setStoredToken(createJwt({ sub: 'admin@example.com', role: 'ADMIN', exp: futureExp }));
+
+    inventories[11] = {
+      id: 2,
+      productId: 11,
+      productName: 'USB-C Hub',
+      quantityOnHand: 4,
+      reservedQuantity: 1, // available = 3 -> lowStock
+      updatedAt: '2026-12-14T19:00:00',
+    };
+    const spy = installAdminMockAdapter();
+
+    renderApp('/admin/inventory');
+
+    await waitFor(() => {
+      expect(screen.getByText('Mechanical Keyboard')).toBeInTheDocument();
+    });
+    expect(screen.getByText('USB-C Hub')).toBeInTheDocument();
+    expect(screen.getByText('Low stock')).toBeInTheDocument();
+
+    // Filter to low-stock only
+    fireEvent.click(screen.getByLabelText(/low-stock only/i));
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: '/admin/inventory',
+          params: expect.objectContaining({ lowStock: true }),
+        })
+      );
+    });
+    expect(screen.getByText('USB-C Hub')).toBeInTheDocument();
+    expect(screen.queryByText('Mechanical Keyboard')).not.toBeInTheDocument();
   });
 });

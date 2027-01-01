@@ -29,6 +29,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useToast } from '../../hooks/useToast';
 import { addToCart } from '../../services/cartService';
+import { getCategories } from '../../services/categoryService';
 import { getProducts, searchProducts } from '../../services/productService';
 import { parseApiError } from '../../utils/errorUtils';
 import { validatePositiveIntegerQuantity } from '../../utils/cartValidation';
@@ -50,6 +51,7 @@ export function ProductsPage() {
   const sortBy = searchParams.get('sortBy') || 'id';
   const direction = searchParams.get('direction') || 'asc';
   const keyword = searchParams.get('keyword') || '';
+  const categoryId = searchParams.get('categoryId') || '';
 
   const [prevKeyword, setPrevKeyword] = useState(keyword);
   const [searchInput, setSearchInput] = useState(keyword);
@@ -63,11 +65,30 @@ export function ProductsPage() {
   const [quantityErrors, setQuantityErrors] = useState({});
   const [actionError, setActionError] = useState('');
 
+  const { data: categoriesData } = useAsyncResource(getCategories, {
+    errorFallback: 'Failed to load categories.',
+  });
+  const categories = Array.isArray(categoriesData) ? categoriesData : [];
+
   const fetchProducts = useCallback(() => {
+    const parsedCategoryId = categoryId ? Number(categoryId) : undefined;
     return keyword.trim()
-      ? searchProducts({ keyword: keyword.trim(), page, size: PAGE_SIZE })
-      : getProducts({ page, size: PAGE_SIZE, sortBy, direction });
-  }, [keyword, page, sortBy, direction]);
+      ? searchProducts({
+          keyword: keyword.trim(),
+          page,
+          size: PAGE_SIZE,
+          sortBy,
+          direction,
+          categoryId: parsedCategoryId,
+        })
+      : getProducts({
+          page,
+          size: PAGE_SIZE,
+          sortBy,
+          direction,
+          categoryId: parsedCategoryId,
+        });
+  }, [keyword, page, sortBy, direction, categoryId]);
 
   const {
     data: pageData,
@@ -103,6 +124,14 @@ export function ProductsPage() {
   const handleSortChange = (event) => {
     const [nextSortBy, nextDirection] = event.target.value.split(':');
     updateQuery({ sortBy: nextSortBy, direction: nextDirection, page: 0 });
+  };
+
+  const handleCategoryChange = (event) => {
+    updateQuery({ categoryId: event.target.value || null, page: 0 });
+  };
+
+  const handleClearCategory = () => {
+    updateQuery({ categoryId: null, page: 0 });
   };
 
   const handleAddToCart = async (product) => {
@@ -229,24 +258,38 @@ export function ProductsPage() {
               </Button>
             </form>
 
-            <div className="flex flex-col gap-1 sm:w-56">
-              <Select
-                aria-label="Sort products"
-                value={`${sortBy}:${direction}`}
-                onChange={handleSortChange}
-                disabled={isSearchActive || loading}
-                title={
-                  isSearchActive
-                    ? 'Sorting applies when browsing without a search keyword'
-                    : 'Sort catalog'
-                }
-              >
-                <option value="id:asc">Sort: Default (ID Asc)</option>
-                <option value="price:asc">Price: Low to High</option>
-                <option value="price:desc">Price: High to Low</option>
-                <option value="name:asc">Name: A to Z</option>
-                <option value="name:desc">Name: Z to A</option>
-              </Select>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="sm:w-48">
+                <Select
+                  aria-label="Filter by category"
+                  value={categoryId}
+                  onChange={handleCategoryChange}
+                  disabled={loading}
+                >
+                  <option value="">All Categories</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={String(category.id)}>
+                      {category.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="sm:w-52">
+                <Select
+                  aria-label="Sort products"
+                  value={`${sortBy}:${direction}`}
+                  onChange={handleSortChange}
+                  disabled={loading}
+                  title="Sort catalog"
+                >
+                  <option value="id:asc">Sort: Default (ID Asc)</option>
+                  <option value="price:asc">Price: Low to High</option>
+                  <option value="price:desc">Price: High to Low</option>
+                  <option value="name:asc">Name: A to Z</option>
+                  <option value="name:desc">Name: Z to A</option>
+                </Select>
+              </div>
             </div>
           </div>
 
@@ -256,6 +299,22 @@ export function ProductsPage() {
                 <span>
                   <strong className="font-semibold text-slate-800">{totalElements}</strong>{' '}
                   {totalElements === 1 ? 'product' : 'products'} found
+                </span>
+              )}
+              {categoryId && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+                  Category:{' '}
+                  <strong className="text-slate-900">
+                    {categories.find((c) => String(c.id) === String(categoryId))?.name ||
+                      `#${categoryId}`}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={handleClearCategory}
+                    className="ml-1 font-medium text-blue-600 hover:text-blue-700"
+                  >
+                    Clear
+                  </button>
                 </span>
               )}
               {isSearchActive && (
@@ -277,11 +336,7 @@ export function ProductsPage() {
               )}
             </div>
 
-            <span>
-              {isSearchActive
-                ? 'Sorting disabled during keyword search'
-                : 'Category filtering unavailable (no backend endpoint)'}
-            </span>
+            <span>Live catalog stock &amp; sorting</span>
           </div>
         </CardContent>
       </Card>

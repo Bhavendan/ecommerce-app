@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 @Entity
@@ -19,9 +21,8 @@ public class Product {
 
     private String description;
 
-    private double price;
-
-
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
 
     @ManyToOne
     @JoinColumn(name = "category_id")
@@ -33,16 +34,12 @@ public class Product {
     public Product(Long id,
                    String name,
                    String description,
-                   double price,
+                   BigDecimal price,
                    Category category) {
-
         this.id = id;
         this.name = name;
         this.description = description;
         this.price = price;
-
         this.category = category;
     }
-
-    // getters setters
 }

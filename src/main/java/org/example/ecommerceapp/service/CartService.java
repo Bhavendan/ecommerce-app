@@ -12,6 +12,11 @@ public interface CartService {
             Long productId,
             int quantity);
 
+    CartDto updateCartItemQuantity(
+            String email,
+            Long cartItemId,
+            int quantity);
+
     void removeFromCart(
             Long cartItemId,
             String email);

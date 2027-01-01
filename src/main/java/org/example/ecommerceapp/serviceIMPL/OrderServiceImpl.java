@@ -19,6 +19,8 @@ import org.example.ecommerceapp.service.OrderService;
 
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -78,7 +80,7 @@ public class OrderServiceImpl implements OrderService {
 
         order.setItems(new ArrayList<>());
 
-        double total = 0;
+        BigDecimal total = BigDecimal.ZERO;
 
         // CONVERT CART ITEMS -> ORDER ITEMS
         List<CartItem> cartItems = cart.getItems().stream()
@@ -139,18 +141,22 @@ public class OrderServiceImpl implements OrderService {
             orderItem.setQuantity(cartItem.getQuantity());
 
 // Purchase-time values
-            double purchasePrice = product.getPrice();
-            double subtotal = purchasePrice * cartItem.getQuantity();
+            BigDecimal purchasePrice = product.getPrice() == null
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                    : product.getPrice().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal subtotal = purchasePrice
+                    .multiply(BigDecimal.valueOf(cartItem.getQuantity()))
+                    .setScale(2, RoundingMode.HALF_UP);
 
             orderItem.setPrice(purchasePrice);
             orderItem.setSubtotal(subtotal);
 
-            total += subtotal;
+            total = total.add(subtotal);
 
             order.getItems().add(orderItem);
         }
 
-        order.setTotalAmount(total);
+        order.setTotalAmount(total.setScale(2, RoundingMode.HALF_UP));
         order.setShippingRecipient(address.getRecipient());
         order.setShippingPhone(address.getPhone());
         order.setShippingAddressLine1(address.getAddressLine1());
@@ -180,7 +186,7 @@ public class OrderServiceImpl implements OrderService {
 
         cart.getItems().clear();
 
-        cart.setTotalAmount(0);
+        cart.setTotalAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
 
         cartRepo.save(cart);
 

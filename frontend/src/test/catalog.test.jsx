@@ -138,8 +138,13 @@ describe('Stage 3 Product and Category Management', () => {
         const size = Number(params.size ?? 8);
         const sortBy = params.sortBy || 'id';
         const dir = params.direction === 'desc' ? -1 : 1;
+        const catId = params.categoryId != null ? Number(params.categoryId) : null;
 
-        const sorted = [...dbProducts].sort((a, b) => {
+        const filtered = catId
+          ? dbProducts.filter((p) => p.categoryId === catId)
+          : dbProducts;
+
+        const sorted = [...filtered].sort((a, b) => {
           if (a[sortBy] < b[sortBy]) return -1 * dir;
           if (a[sortBy] > b[sortBy]) return 1 * dir;
           return 0;
@@ -161,14 +166,26 @@ describe('Stage 3 Product and Category Management', () => {
 
       if (m === 'get' && url === '/products/search') {
         const kw = String(params.keyword || '').toLowerCase();
-        const filtered = dbProducts.filter((p) => p.name.toLowerCase().includes(kw));
+        const catId = params.categoryId != null ? Number(params.categoryId) : null;
+        const sortBy = params.sortBy || 'id';
+        const dir = params.direction === 'desc' ? -1 : 1;
+        const filtered = dbProducts.filter(
+          (p) =>
+            p.name.toLowerCase().includes(kw) &&
+            (catId === null || p.categoryId === catId)
+        );
+        const sorted = [...filtered].sort((a, b) => {
+          if (a[sortBy] < b[sortBy]) return -1 * dir;
+          if (a[sortBy] > b[sortBy]) return 1 * dir;
+          return 0;
+        });
         return {
           status: 200,
           data: {
-            content: filtered,
+            content: sorted,
             number: 0,
             size: Number(params.size ?? 8),
-            totalElements: filtered.length,
+            totalElements: sorted.length,
             totalPages: 1,
           },
           headers: {},
@@ -331,12 +348,19 @@ describe('Stage 3 Product and Category Management', () => {
       expect(screen.getByText('Mechanical Keyboard')).toBeInTheDocument();
     });
 
-    // Create product
+    // Create product (and verify input retains focus across keystroke re-renders)
     fireEvent.click(screen.getByRole('button', { name: /add product/i }));
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/product name/i), {
+    const productNameInput = within(dialog).getByLabelText(/product name/i);
+    productNameInput.focus();
+    fireEvent.change(productNameInput, {
+      target: { value: 'L' },
+    });
+    expect(productNameInput).toHaveFocus();
+    fireEvent.change(productNameInput, {
       target: { value: 'Laptop Cooling Pad' },
     });
+    expect(productNameInput).toHaveFocus();
     fireEvent.change(within(dialog).getByLabelText(/price/i), {
       target: { value: '1499' },
     });
@@ -399,12 +423,19 @@ describe('Stage 3 Product and Category Management', () => {
       expect(screen.getByText('Electronics')).toBeInTheDocument();
     });
 
-    // Create category
+    // Create category (and verify input retains focus across keystroke re-renders)
     fireEvent.click(screen.getByRole('button', { name: /new category/i }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText(/category name/i), {
+    const categoryNameInput = within(createDialog).getByLabelText(/category name/i);
+    categoryNameInput.focus();
+    fireEvent.change(categoryNameInput, {
+      target: { value: 'A' },
+    });
+    expect(categoryNameInput).toHaveFocus();
+    fireEvent.change(categoryNameInput, {
       target: { value: 'Audio' },
     });
+    expect(categoryNameInput).toHaveFocus();
     fireEvent.click(within(createDialog).getByRole('button', { name: /create category/i }));
 
     await waitFor(() => {
@@ -496,7 +527,7 @@ describe('Stage 3 Product and Category Management', () => {
       expect(screen.getByText('9–10')).toBeInTheDocument();
     });
 
-    // Search with zero matches -> empty state + Reset search button + sorting disabled notice
+    // Search with zero matches -> empty state + Reset search button + sort remains enabled
     fireEvent.change(screen.getByLabelText(/search products/i), {
       target: { value: 'NonexistentItem' },
     });
@@ -505,10 +536,42 @@ describe('Stage 3 Product and Category Management', () => {
     await waitFor(() => {
       expect(screen.getByText('No matching products')).toBeInTheDocument();
     });
-    expect(screen.getByText(/sorting disabled during keyword search/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/sort products/i)).toBeDisabled();
+    expect(screen.getByLabelText(/sort products/i)).toBeEnabled();
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: '/products/search',
+        params: expect.objectContaining({
+          keyword: 'NonexistentItem',
+          sortBy: 'price',
+          direction: 'desc',
+        }),
+      })
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /reset search/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Catalog Item 10')).toBeInTheDocument();
+    });
+
+    // Category filter calls GET /products with categoryId
+    fireEvent.change(screen.getByLabelText(/filter by category/i), {
+      target: { value: '2' },
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: '/products',
+          params: expect.objectContaining({ categoryId: 2, page: 0 }),
+        })
+      );
+    });
+    expect(screen.getByText('USB-C Hub')).toBeInTheDocument();
+    expect(screen.queryByText('Mechanical Keyboard')).not.toBeInTheDocument();
+
+    // Clear category filter to return to all items
+    fireEvent.change(screen.getByLabelText(/filter by category/i), {
+      target: { value: '' },
+    });
     await waitFor(() => {
       expect(screen.getByText('Catalog Item 10')).toBeInTheDocument();
     });

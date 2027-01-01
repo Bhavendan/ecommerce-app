@@ -1,18 +1,25 @@
-
 package org.example.ecommerceapp.serviceIMPL;
 
 import org.example.ecommerceapp.dto.CartDto;
 import org.example.ecommerceapp.dto.CartItemDto;
-import org.example.ecommerceapp.entity.*;
+import org.example.ecommerceapp.entity.Cart;
+import org.example.ecommerceapp.entity.CartItem;
+import org.example.ecommerceapp.entity.Inventory;
+import org.example.ecommerceapp.entity.Product;
+import org.example.ecommerceapp.entity.User;
 import org.example.ecommerceapp.exception.BadRequestException;
 import org.example.ecommerceapp.exception.ResourceNotFoundException;
-import org.example.ecommerceapp.repository.*;
+import org.example.ecommerceapp.repository.CartItemRepository;
+import org.example.ecommerceapp.repository.CartRepository;
+import org.example.ecommerceapp.repository.InventoryRepository;
+import org.example.ecommerceapp.repository.ProductRepository;
+import org.example.ecommerceapp.repository.UserRepository;
 import org.example.ecommerceapp.service.CartService;
-
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,8 +36,8 @@ public class CartServiceImpl implements CartService {
             CartRepository cartRepo,
             CartItemRepository cartItemRepo,
             UserRepository userRepo,
-            ProductRepository productRepo, InventoryRepository inventoryRepo) {
-
+            ProductRepository productRepo,
+            InventoryRepository inventoryRepo) {
         this.cartRepo = cartRepo;
         this.cartItemRepo = cartItemRepo;
         this.userRepo = userRepo;
@@ -38,20 +45,13 @@ public class CartServiceImpl implements CartService {
         this.inventoryRepo = inventoryRepo;
     }
 
-    // GET CART
-
     @Override
     @Transactional(readOnly = true)
     public CartDto getCart(String email) {
-
         Cart cart = cartRepo.findByUserEmail(email)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Cart not found"));
-
+                .orElseThrow(() -> new ResourceNotFoundException("Cart not found"));
         return mapToDto(cart);
     }
-
-    // ADD TO CART
 
     @Override
     @Transactional
@@ -59,33 +59,24 @@ public class CartServiceImpl implements CartService {
             String email,
             Long productId,
             int quantity) {
-
         if (quantity <= 0) {
             throw new BadRequestException("Quantity must be positive");
         }
 
         User user = userRepo.findByEmail(email)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         Product product = productRepo.findById(productId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Product not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
-        // FIND OR CREATE CART
         Cart cart = cartRepo.findByUserEmailWithLock(email)
                 .orElseGet(() -> {
-
                     Cart newCart = new Cart();
-
                     newCart.setUser(user);
                     newCart.setItems(new ArrayList<>());
-                    newCart.setTotalAmount(0);
-
+                    newCart.setTotalAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
                     return cartRepo.save(newCart);
                 });
-
-        // CHECK WHETHER PRODUCT ALREADY EXISTS
 
         CartItem existingItem = cart.getItems()
                 .stream()
@@ -93,122 +84,135 @@ public class CartServiceImpl implements CartService {
                 .findFirst()
                 .orElse(null);
 
-        // CALCULATE UPDATED QUANTITY
-
         int updatedQuantity = quantity;
-
         if (existingItem != null) {
             updatedQuantity += existingItem.getQuantity();
         }
 
-        // CHECK TOTAL REQUIRED STOCK
-
         Inventory inventory = inventoryRepo.findByProductId(productId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Inventory not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Inventory not found"));
 
         if (inventory.getAvailableQuantity() < updatedQuantity) {
             throw new BadRequestException("Insufficient stock");
         }
 
-        // UPDATE EXISTING ITEM OR CREATE NEW ITEM
+        BigDecimal unitPrice = scaleMoney(product.getPrice());
+        BigDecimal itemSubtotal = unitPrice
+                .multiply(BigDecimal.valueOf(updatedQuantity))
+                .setScale(2, RoundingMode.HALF_UP);
 
         if (existingItem != null) {
-
             existingItem.setQuantity(updatedQuantity);
-
-            existingItem.setSubtotal(
-                    updatedQuantity * product.getPrice()
-            );
-
+            existingItem.setSubtotal(itemSubtotal);
         } else {
-
             CartItem item = new CartItem();
-
             item.setCart(cart);
             item.setProduct(product);
             item.setQuantity(quantity);
-
-            item.setSubtotal(quantity * product.getPrice());
-
+            item.setSubtotal(itemSubtotal);
             cart.getItems().add(item);
         }
 
-        // UPDATE CART TOTAL
-
-        double total = cart.getItems()
-                .stream()
-                .mapToDouble(CartItem::getSubtotal)
-                .sum();
-
-        cart.setTotalAmount(total);
-
+        cart.setTotalAmount(calculateCartTotal(cart.getItems()));
         Cart saved = cartRepo.save(cart);
 
         return mapToDto(saved);
     }
 
+    @Override
+    @Transactional
+    public CartDto updateCartItemQuantity(
+            String email,
+            Long cartItemId,
+            int quantity) {
+        if (quantity < 0) {
+            throw new BadRequestException("Quantity cannot be negative");
+        }
 
-    // REMOVE CART ITEM
+        Cart cart = cartRepo.findByUserEmailWithLock(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Cart not found"));
 
+        CartItem item = cart.getItems().stream()
+                .filter(cartItem -> cartItem.getId().equals(cartItemId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item not found"));
+
+        if (quantity == 0) {
+            cart.getItems().remove(item);
+        } else {
+            if (quantity > item.getQuantity()) {
+                Inventory inventory = inventoryRepo.findByProductId(item.getProduct().getId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Inventory not found"));
+                if (inventory.getAvailableQuantity() < quantity) {
+                    throw new BadRequestException("Insufficient stock");
+                }
+            }
+
+            BigDecimal unitPrice = scaleMoney(item.getProduct().getPrice());
+            BigDecimal itemSubtotal = unitPrice
+                    .multiply(BigDecimal.valueOf(quantity))
+                    .setScale(2, RoundingMode.HALF_UP);
+
+            item.setQuantity(quantity);
+            item.setSubtotal(itemSubtotal);
+        }
+
+        cart.setTotalAmount(calculateCartTotal(cart.getItems()));
+        Cart saved = cartRepo.save(cart);
+
+        return mapToDto(saved);
+    }
+
+    @Override
     @Transactional
     public void removeFromCart(Long cartItemId, String email) {
-
-        // 1. Lock the user's cart first
         Cart cart = cartRepo.findByUserEmailWithLock(email)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Cart not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cart not found"));
 
-        // 2. Find the item inside the locked cart
         CartItem item = cart.getItems().stream()
-                .filter(cartItem ->
-                        cartItem.getId().equals(cartItemId))
+                .filter(cartItem -> cartItem.getId().equals(cartItemId))
                 .findFirst()
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Cart item not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item not found"));
 
-        // 3. Remove the item
         cart.getItems().remove(item);
-
-        // 4. Recalculate cart total
-        cart.setTotalAmount(
-                cart.getItems().stream()
-                        .mapToDouble(CartItem::getSubtotal)
-                        .sum()
-        );
-
-        // 5. Save cart
+        cart.setTotalAmount(calculateCartTotal(cart.getItems()));
         cartRepo.save(cart);
     }
-    // CLEAR CART
 
     @Override
     @Transactional
     public void clearCart(String email) {
-
         Cart cart = cartRepo.findByUserEmailWithLock(email)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Cart not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Cart not found"));
 
         cart.getItems().clear();
-
-        cart.setTotalAmount(0);
-
+        cart.setTotalAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         cartRepo.save(cart);
     }
 
-    // DTO MAPPING
+    private BigDecimal calculateCartTotal(List<CartItem> items) {
+        return items.stream()
+                .map(item -> scaleMoney(item.getSubtotal()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal scaleMoney(BigDecimal value) {
+        return value == null
+                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : value.setScale(2, RoundingMode.HALF_UP);
+    }
 
     private CartDto mapToDto(Cart cart) {
-
         List<CartItemDto> items = cart.getItems()
                 .stream()
                 .map(item -> new CartItemDto(
+                        item.getId(),
                         item.getProduct().getId(),
                         item.getProduct().getName(),
                         item.getQuantity(),
-                        item.getProduct().getPrice(),
-                        item.getSubtotal()))
+                        scaleMoney(item.getProduct().getPrice()),
+                        scaleMoney(item.getSubtotal())))
                 .toList();
 
         return new CartDto(
@@ -216,6 +220,6 @@ public class CartServiceImpl implements CartService {
                 cart.getUser().getId(),
                 cart.getUser().getName(),
                 items,
-                cart.getTotalAmount());
+                scaleMoney(cart.getTotalAmount()));
     }
 }

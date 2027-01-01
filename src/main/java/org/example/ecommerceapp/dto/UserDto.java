@@ -36,5 +36,11 @@ public class UserDto {
         this.role = role;
     }
 
+    public UserDto(String name, String email, String password) {
+        this.name=name;
+        this.email=email;
+        this.password=password;
+    }
+
     // getters setters
 }

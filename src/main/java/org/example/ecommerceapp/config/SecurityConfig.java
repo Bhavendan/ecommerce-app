@@ -36,11 +36,18 @@ public class SecurityConfig {
                                "/v3/api-docs/**",
                                "/swagger-ui.html"
                        ).permitAll().anyRequest().authenticated())
-               .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
-                   response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                   response.setContentType("text/plain;charset=UTF-8");
-                   response.getWriter().write("Unauthorized");
-               }))
+               .exceptionHandling(ex -> ex
+                       .authenticationEntryPoint((request, response, authException) -> {
+                           response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                           response.setContentType("text/plain;charset=UTF-8");
+                           response.getWriter().write("Unauthorized");
+                       })
+                       .accessDeniedHandler((request, response, accessDeniedException) -> {
+                           response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                           response.setContentType("text/plain;charset=UTF-8");
+                           response.getWriter().write("Forbidden: insufficient permissions");
+                       })
+               )
                .formLogin(form->form.disable());
        return http.build();
     }

@@ -3,7 +3,9 @@ package org.example.ecommerceapp.dto;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.util.List;
+
 @Getter
 @Setter
 public class CartDto {
@@ -16,7 +18,7 @@ public class CartDto {
 
     private List<CartItemDto> items;
 
-    private double totalAmount;
+    private BigDecimal totalAmount;
 
     public CartDto() {
     }
@@ -25,14 +27,11 @@ public class CartDto {
                    Long userId,
                    String userName,
                    List<CartItemDto> items,
-                   double totalAmount) {
-
+                   BigDecimal totalAmount) {
         this.id = id;
         this.userId = userId;
         this.userName = userName;
         this.items = items;
         this.totalAmount = totalAmount;
     }
-
-    // getters setters
 }

@@ -3,9 +3,13 @@ package org.example.ecommerceapp.dto;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 public class CartItemDto {
+
+    private Long cartItemId;
 
     private Long productId;
 
@@ -13,25 +17,24 @@ public class CartItemDto {
 
     private int quantity;
 
-    private double price;
+    private BigDecimal price;
 
-    private double subtotal;
+    private BigDecimal subtotal;
 
     public CartItemDto() {
     }
 
-    public CartItemDto(Long productId,
+    public CartItemDto(Long cartItemId,
+                       Long productId,
                        String productName,
                        int quantity,
-                       double price,
-                       double subtotal) {
-
+                       BigDecimal price,
+                       BigDecimal subtotal) {
+        this.cartItemId = cartItemId;
         this.productId = productId;
         this.productName = productName;
         this.quantity = quantity;
         this.price = price;
         this.subtotal = subtotal;
     }
-
-    // getters setters
 }

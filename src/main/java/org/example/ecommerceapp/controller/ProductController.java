@@ -18,87 +18,52 @@ public class ProductController {
 
     private final ProductService service;
 
-    public ProductController(
-            ProductService service) {
-
+    public ProductController(ProductService service) {
         this.service = service;
     }
-
-    // GET PRODUCT BY ID
 
     @GetMapping("/{id}")
     @Operation(
             summary = "Get product by ID",
             description = "Returns product details for the specified product ID"
     )
-    public ResponseEntity<ProductDto> getProductById(
-            @PathVariable Long id) {
-
-        return ResponseEntity.ok(
-                service.getProductById(id)
-        );
+    public ResponseEntity<ProductDto> getProductById(@PathVariable Long id) {
+        return ResponseEntity.ok(service.getProductById(id));
     }
-
-    // GET ALL PRODUCTS
 
     @GetMapping
     @Operation(
             summary = "Get all products",
-            description = "Returns paginated products with sorting support"
+            description = "Returns paginated products with optional category filtering and sorting support"
     )
     public ResponseEntity<Page<ProductDto>> getAllProducts(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "asc") String direction,
+            @RequestParam(required = false) Long categoryId) {
 
-            @RequestParam(
-                    defaultValue = "0")
-            int page,
-
-            @RequestParam(
-                    defaultValue = "5")
-            int size,
-
-            @RequestParam(
-                    defaultValue = "id")
-            String sortBy,
-
-            @RequestParam(
-                    defaultValue = "asc")
-            String direction) {
-
-        return ResponseEntity.ok(
-                service.getAllProducts(
-                        page,
-                        size,
-                        sortBy,
-                        direction
-                )
-        );
+        Page<ProductDto> result = (categoryId == null)
+                ? service.getAllProducts(page, size, sortBy, direction)
+                : service.getAllProducts(page, size, sortBy, direction, categoryId);
+        return ResponseEntity.ok(result);
     }
-
-    // SEARCH PRODUCTS
 
     @GetMapping("/search")
     @Operation(
             summary = "Search products",
-            description = "Searches products by keyword with pagination support"
+            description = "Searches products by keyword with optional category filtering, sorting, and pagination support"
     )
     public ResponseEntity<Page<ProductDto>> searchProducts(
-
             @RequestParam String keyword,
-
-            @RequestParam(
-                    defaultValue = "0")
-            int page,
-
-            @RequestParam(
-                    defaultValue = "5")
-            int size) {
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "asc") String direction,
+            @RequestParam(required = false) Long categoryId) {
 
         return ResponseEntity.ok(
-                service.searchProducts(
-                        keyword,
-                        page,
-                        size
-                )
+                service.searchProducts(keyword, page, size, sortBy, direction, categoryId)
         );
     }
 }

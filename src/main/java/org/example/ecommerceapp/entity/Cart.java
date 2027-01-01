@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Getter
@@ -14,9 +15,7 @@ import java.util.List;
 public class Cart {
 
     @Id
-    @GeneratedValue(
-            strategy = GenerationType.IDENTITY
-    )
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @OneToOne
@@ -30,18 +29,18 @@ public class Cart {
     )
     @JsonIgnore
     private List<CartItem> items;
-    double totalAmount;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal totalAmount = BigDecimal.ZERO;
+
     public Cart() {
     }
 
     public Cart(Long id,
                 User user,
                 List<CartItem> items) {
-
         this.id = id;
         this.user = user;
         this.items = items;
     }
-
-    // getters setters
 }

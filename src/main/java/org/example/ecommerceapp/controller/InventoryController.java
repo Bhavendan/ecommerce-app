@@ -29,6 +29,26 @@ public class InventoryController {
         this.inventoryService = inventoryService;
     }
 
+    // LIST ALL INVENTORY
+
+    @GetMapping
+    @Operation(
+            summary = "Get inventory across all products",
+            description = "Returns paginated inventory records with optional low-stock filtering (ADMIN only)"
+    )
+    public ResponseEntity<Page<InventoryDto>> getAllInventory(
+            @RequestParam(defaultValue = "false") boolean lowStock,
+            @PageableDefault(
+                    size = 20,
+                    sort = "id",
+                    direction = Sort.Direction.ASC
+            ) Pageable pageable) {
+
+        return ResponseEntity.ok(
+                inventoryService.getAllInventory(lowStock, pageable)
+        );
+    }
+
     // GET INVENTORY BY PRODUCT ID
 
     @GetMapping("/{productId}")

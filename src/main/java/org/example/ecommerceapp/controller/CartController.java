@@ -2,7 +2,9 @@ package org.example.ecommerceapp.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.example.ecommerceapp.dto.CartDto;
+import org.example.ecommerceapp.dto.CartItemUpdateDto;
 import org.example.ecommerceapp.service.CartService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -61,6 +63,26 @@ public class CartController {
 
         return ResponseEntity.ok(
                 service.addToCart(email, productId, quantity)
+        );
+    }
+
+    // UPDATE ITEM QUANTITY
+
+    @PutMapping("/items/{cartItemId}")
+    @Operation(
+            summary = "Update cart item quantity",
+            description = "Updates quantity for a specific cart item or removes it when quantity is 0"
+    )
+    public ResponseEntity<CartDto> updateCartItemQuantity(
+            @PathVariable Long cartItemId,
+            @Valid @RequestBody CartItemUpdateDto dto) {
+
+        String email = SecurityContextHolder.getContext()
+                .getAuthentication()
+                .getName();
+
+        return ResponseEntity.ok(
+                service.updateCartItemQuantity(email, cartItemId, dto.getQuantity())
         );
     }
 
